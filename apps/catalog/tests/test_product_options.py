@@ -182,3 +182,114 @@ class TestAdmin:
     def test_fixed_price_product(self, admin_client):
         assert self._post(admin_client, price=990_000).status_code == 302
         assert Product.objects.get(slug="new").price == 990_000
+
+
+class TestValorantConsolidationMigration:
+    def test_consolidates_six_vp_products_and_redirects(self, user):
+        from importlib import import_module
+
+        from django.apps import apps as django_apps
+
+        from apps.catalog.services import submit_review
+        from apps.catalog.tests.factories import GameFactory
+        from apps.content.models import Guide, Promo
+        from apps.core.models import Redirect
+
+        mig = import_module("apps.catalog.migrations.0007_consolidate_valorant_points")
+
+        valorant = GameFactory(slug="valorant", title="ولورانت", title_en="Valorant")
+        p375 = ProductFactory(
+            slug="valorant-points-375",
+            title="375 پوینت ولورانت (VP)",
+            game=valorant,
+            price=180_000,
+            original_price=202_000,
+            image="products/Jett-Inspired_Agent_with_Turkish_375_VP_Badge.webp",
+        )
+        # Simulate stale seed variants left on valorant-points-375
+        stale_v = ProductVariantFactory(product=p375, label="۴۷۵ VP", price=180_000, original_price=202_000)
+        ProductVariantFactory(product=p375, label="۱,۰۰۰ VP", price=350_000)
+
+        p825 = ProductFactory(
+            slug="valorant-point-825", game=valorant, price=900_000, image="products/Fiery_Valorant_Agent.webp"
+        )
+        p1700 = ProductFactory(
+            slug="valorant-points-1700", game=valorant, price=1_600_000, image="products/Orbs_Agent.webp"
+        )
+        ProductFactory(
+            slug="valorant-point-2925",
+            game=valorant,
+            price=2_300_000,
+            image="products/Neon_Agent_with_VP_Tokens.webp",
+        )
+        ProductFactory(slug="valorant-point-4325", game=valorant, price=5_800_000)
+        p8900 = ProductFactory(slug="valorant-point-8900", game=valorant, price=10_300_000)
+
+        # Reverse redirect from old slug change in live DB
+        Redirect.objects.create(
+            old_path="/product/valorant-points",
+            new_path="/product/valorant-points-375",
+            is_permanent=True,
+        )
+
+        # Simulate cart, wishlist, review, promo, and guide references
+        order_services.add_to_cart(user, p375, stale_v)
+        order_services.add_to_cart(user, p1700)
+        submit_review(user, p825, rating=5, author_name="Tester", author_email="t@example.com")
+        promo = Promo.objects.create(
+            placement=Promo.Placement.HOME_HERO,
+            title="VP Promo",
+            product=p1700,
+            link="/product/valorant-points-1700",
+        )
+        guide = Guide.objects.create(
+            slug="valorant-points",
+            title="VP Guide",
+            category=Guide.Category.PURCHASE,
+            game=valorant,
+            summary="Guide summary",
+            body="بسته‌های [۳۷۵](/product/valorant-points-375) و [۱۷۰۰](/product/valorant-points-1700)",
+            is_published=True,
+        )
+        guide.products.set([p375, p1700, p8900])
+
+        mig.consolidate_valorant_points(django_apps, None)
+
+        assert Product.objects.filter(game=valorant).count() == 1
+        canonical = Product.objects.get(slug="valorant-points")
+        assert canonical.has_variants is True
+        assert (canonical.price, canonical.original_price, canonical.price_max) == (
+            180_000,
+            202_000,
+            10_300_000,
+        )
+        assert str(canonical.image) == "products/Neon_Agent_with_VP_Tokens.webp"
+        assert [(v.label, v.price) for v in canonical.variants.all()] == [
+            ("۳۷۵ ولورانت پوینت (375 VP)", 180_000),
+            ("۸۲۵ ولورانت پوینت (825 VP)", 900_000),
+            ("۱٬۷۰۰ ولورانت پوینت (1700 VP)", 1_600_000),
+            ("۲٬۹۲۵ ولورانت پوینت (2925 VP)", 2_300_000),
+            ("۴٬۳۲۵ ولورانت پوینت (4325 VP)", 5_800_000),
+            ("۸٬۹۰۰ ولورانت پوینت (8900 VP)", 10_300_000),
+        ]
+        assert canonical.review_count == 1
+        assert float(canonical.rating_avg) == 5.0
+
+        # No self-redirect on canonical, and all 6 legacy URLs 301-redirect to /product/valorant-points
+        assert not Redirect.objects.filter(old_path="/product/valorant-points").exists()
+        for legacy_slug in mig.LEGACY_SLUGS:
+            rule = Redirect.objects.get(old_path=f"/product/{legacy_slug}")
+            assert (rule.new_path, rule.is_permanent, rule.is_active) == (
+                "/product/valorant-points",
+                True,
+                True,
+            )
+
+        promo.refresh_from_db()
+        assert (promo.product_id, promo.link) == (canonical.pk, "/product/valorant-points")
+
+        guide.refresh_from_db()
+        assert list(guide.products.values_list("slug", flat=True)) == ["valorant-points"]
+        assert "/product/valorant-points-375" not in guide.body
+        assert "/product/valorant-points" in guide.body
+

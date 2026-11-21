@@ -272,20 +272,25 @@ _PRODUCTS = [
     },
     {
         "slug": "valorant-points",
-        "title": "پوینت ولورنت (VP)",
+        "title": "خرید ولورانت پوینت (Valorant Points)",
+        "subtitle": "شارژ مستقیم و سریع ولورانت پوینت (VP) در بسته‌های ۳۷۵ تا ۸٬۹۰۰ پوینت برای بتل‌پس، اسکین و باندل",
         "game": "valorant",
         "category": "game-currency",
         "vendor": "Riot Games",
-        "platforms": ["pc"],
+        "platforms": ["pc", "playstation", "xbox"],
         "delivery_type": "account",
-        "popularity": 90,
-        "delivery_info": _INSTANT,
-        "description": "Valorant Points برای خرید اسکین سلاح، بتل‌پس و بسته‌های ویژه.",
+        "is_bestseller": True,
+        "popularity": 115,
+        "image": "images/games/valorant-character.webp",
+        "delivery_info": "شارژ مستقیم روی اکانت رایوت گیمز (کمتر از ۱۵ دقیقه)",
+        "description": "ولورانت پوینت (Valorant Points یا به اختصار VP) ارز رسمی بازی Valorant برای خرید اسکین‌های سلاح، چاقوهای کلکسیونی، بتل‌پس فصل و آیتم‌های نایت مارکت است.",
         "variants": [
-            ("۴۷۵ VP", 180000, None),
-            ("۱,۰۰۰ VP", 350000, None),
-            ("۲,۰۵۰ VP", 690000, None),
-            ("۵,۳۵۰ VP", 1690000, None),
+            ("۳۷۵ ولورانت پوینت (375 VP)", 180000, 202000),
+            ("۸۲۵ ولورانت پوینت (825 VP)", 900000, None),
+            ("۱٬۷۰۰ ولورانت پوینت (1700 VP)", 1600000, None),
+            ("۲٬۹۲۵ ولورانت پوینت (2925 VP)", 2300000, None),
+            ("۴٬۳۲۵ ولورانت پوینت (4325 VP)", 5800000, None),
+            ("۸٬۹۰۰ ولورانت پوینت (8900 VP)", 10300000, None),
         ],
     },
     {
@@ -728,7 +733,19 @@ def _list_price(price: int) -> int:
 
 import importlib
 
-_PRODUCT_SEO_DATA = importlib.import_module("apps.catalog.migrations.0006_product_seo_descriptions").PRODUCT_SEO_DATA
+_VP_CONSOLIDATED = importlib.import_module("apps.catalog.migrations.0007_consolidate_valorant_points")
+_PRODUCT_SEO_DATA = {
+    **importlib.import_module("apps.catalog.migrations.0006_product_seo_descriptions").PRODUCT_SEO_DATA,
+    "valorant-points": {
+        "subtitle": _VP_CONSOLIDATED.UNIFIED_SUBTITLE,
+        "description": _VP_CONSOLIDATED.UNIFIED_DESCRIPTION,
+        "tags": _VP_CONSOLIDATED.UNIFIED_TAGS,
+        "keywords": _VP_CONSOLIDATED.UNIFIED_KEYWORDS,
+        "meta_title": _VP_CONSOLIDATED.UNIFIED_META_TITLE,
+        "meta_description": _VP_CONSOLIDATED.UNIFIED_META_DESCRIPTION,
+        "image_alt": _VP_CONSOLIDATED.UNIFIED_IMAGE_ALT,
+    },
+}
 
 
 def _complete(spec: dict) -> dict:
