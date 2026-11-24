@@ -313,8 +313,8 @@ _PRODUCTS = [
     },
     {
         "slug": "cod-points",
-        "title": "سی‌پی کالاف دیوتی موبایل (COD Points)",
-        "subtitle": "شارژ فوری و قانونی اکانت اکتیویژن",
+        "title": "خرید سی‌پی کالاف دیوتی موبایل (COD Points)",
+        "subtitle": "شارژ مستقیم و سریع سی‌پی کالاف دیوتی موبایل (CP) در بسته‌های ۲۰۰ تا ۵٬۰۰۰ سی‌پی برای بتل‌پس، گردونه متیک و لجندری",
         "game": "call-of-duty",
         "category": "game-currency",
         "vendor": "Activision",
@@ -325,19 +325,23 @@ _PRODUCTS = [
         "is_bestseller": True,
         "popularity": 112,
         "image": "images/products/Molten-Gold-Lightning-King.webp",
-        "image_alt": "خرید سی پی کالاف دیوتی موبایل (Call of Duty Mobile COD Points) با تحویل آنی",
-        "meta_title": "خرید سی پی کالاف دیوتی موبایل (COD Points) | شارژ فوری و ارزان",
-        "meta_description": "خرید قانونی و فوری سی‌پی کالاف دیوتی موبایل (Call of Duty Mobile CP) در بسته‌های ۲۰۰ تا ۵۰۰۰ تایی با بهترین قیمت، بدون خطر بن و پشتیبانی ۲۴ ساعته.",
-        "delivery_info": _INSTANT,
-        "description": "سی‌پی کالاف دیوتی موبایل (Call of Duty Mobile Points / CP) ارز درون‌برنامه‌ای رسمی بازی Call of Duty Mobile است که برای خرید بتل‌پس سیزن جدید، شرکت در گردونه‌های شانس (Lucky Draw)، باز کردن کریت‌ها و خرید باندل‌های اسکین اپراتور و گان‌های میتیک و لجندری کاربرد دارد. در فروشگاه تایتان، شارژ سی‌پی به صورت ۱۰۰٪ قانونی، با رسید رسمی اکتیویژن و بدون هیچ‌گونه خطر بن شدن یا منفی شدن سی‌پی در سریع‌ترین زمان ممکن روی اکانت شما انجام می‌شود.",
+        "image_alt": "خرید سی‌پی کالاف دیوتی موبایل (COD Points / CP) با تحویل سریع از فروشگاه تایتان",
+        "meta_title": "خرید سی‌پی کالاف دیوتی موبایل (CP) ارزان با تحویل فوری | تایتان",
+        "meta_description": "خرید سی‌پی کالاف دیوتی موبایل (COD Points) در بسته‌های ۲۰۰ تا ۵۰۰۰ CP با قیمت روز، پرداخت ریالی و شارژ مستقیم زیر ۱۵ دقیقه روی اکانت اکتیویژن در تایتان.",
+        "delivery_info": "شارژ مستقیم روی اکانت اکتیویژن (کمتر از ۱۵ دقیقه)",
+        "description": "سی‌پی کالاف دیوتی موبایل (Call of Duty: Mobile CP / COD Points) ارز رسمی بازی Call of Duty: Mobile برای خرید بتل‌پس سیزن، شرکت در گردونه‌های متیک و لجندری و ارتقای سلاح‌هاست.",
         "features": _TOPUP_FEATURES,
         "tags": [
-            "شارژ قانونی با رسید رسمی اکتیویژن",
-            "مناسب برای کالاف دیوتی موبایل",
-            "تحویل فوری زیر ۱۵ دقیقه",
-            "تضمین عدم بن و منفی شدن CP",
+            "شامل بسته‌های ۲۰۰ تا ۵٬۰۰۰ CP با بونوس",
+            "شارژ مستقیم اکانت اکتیویژن با رسید رسمی",
+            "تحویل فوری کمتر از ۱۵ دقیقه",
+            "تضمین ۱۰۰٪ عدم بن و منفی شدن CP",
         ],
-        "specs": {"region": "Global", "delivery": "زیر ۱۵ دقیقه", "activation": "شارژ مستقیم اکانت اکتیویژن"},
+        "specs": {
+            "region": "گلوبال — تمام ریجن‌ها (ایران ۳۶۰ · هند ۲۲۰ · اروپا/آمریکا ۵۶۰)",
+            "delivery": "کمتر از ۱۵ دقیقه",
+            "activation": "شارژ مستقیم و رسمی روی اکانت Activision",
+        },
         "variants": [
             ("۲۰۰ CP", 99000, None),
             ("۱,۱۰۰ CP", 490000, None),
@@ -734,6 +738,7 @@ def _list_price(price: int) -> int:
 import importlib
 
 _VP_CONSOLIDATED = importlib.import_module("apps.catalog.migrations.0007_consolidate_valorant_points")
+_COD_SEO = importlib.import_module("apps.catalog.migrations.0008_update_cod_points_seo")
 _PRODUCT_SEO_DATA = {
     **importlib.import_module("apps.catalog.migrations.0006_product_seo_descriptions").PRODUCT_SEO_DATA,
     "valorant-points": {
@@ -744,6 +749,15 @@ _PRODUCT_SEO_DATA = {
         "meta_title": _VP_CONSOLIDATED.UNIFIED_META_TITLE,
         "meta_description": _VP_CONSOLIDATED.UNIFIED_META_DESCRIPTION,
         "image_alt": _VP_CONSOLIDATED.UNIFIED_IMAGE_ALT,
+    },
+    "cod-points": {
+        "subtitle": _COD_SEO.COD_SUBTITLE,
+        "description": _COD_SEO.COD_DESCRIPTION,
+        "tags": _COD_SEO.COD_TAGS,
+        "keywords": _COD_SEO.COD_KEYWORDS,
+        "meta_title": _COD_SEO.COD_META_TITLE,
+        "meta_description": _COD_SEO.COD_META_DESCRIPTION,
+        "image_alt": _COD_SEO.COD_IMAGE_ALT,
     },
 }
 
