@@ -14,6 +14,8 @@ class CartProductSerializer(serializers.ModelSerializer):
     image = ImageUrlField()
     requires_game_account = serializers.BooleanField(read_only=True)
     credential_type = serializers.CharField(source="effective_credential_type", read_only=True)
+    game = serializers.SlugRelatedField(slug_field="slug", read_only=True)
+    platforms = serializers.SlugRelatedField(slug_field="slug", many=True, read_only=True)
     in_stock = serializers.BooleanField(read_only=True)
 
     class Meta:
@@ -26,6 +28,8 @@ class CartProductSerializer(serializers.ModelSerializer):
             "delivery_type",
             "requires_game_account",
             "credential_type",
+            "game",
+            "platforms",
             "in_stock",
         ]
 
@@ -124,6 +128,7 @@ class OrderSerializer(serializers.ModelSerializer):
             "subtotal",
             "discount",
             "total",
+            "game_account_category",
             "game_account_title",
             "game_account_username",
             "items",
@@ -138,6 +143,7 @@ class CheckoutSerializer(serializers.Serializer):
     game_account = serializers.PrimaryKeyRelatedField(
         queryset=GameAccount.objects.none(), required=False, allow_null=True
     )
+    backup_code = serializers.CharField(required=False, allow_blank=True, max_length=128)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

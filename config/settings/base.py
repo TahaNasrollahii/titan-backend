@@ -237,6 +237,8 @@ TELEGRAM_MINIAPP_URL = env("TELEGRAM_MINIAPP_URL", default="").rstrip("/")
 # How old the Mini App's signed launch data may be when it is exchanged for tokens.
 TELEGRAM_INIT_DATA_MAX_AGE = env.int("TELEGRAM_INIT_DATA_MAX_AGE", default=60 * 60 * 24)
 TELEGRAM_API_TIMEOUT = env.float("TELEGRAM_API_TIMEOUT", default=4.0)
+# Optional override mapping order status slug -> Telegram sticker file_id or HTTPS .webp URL.
+TELEGRAM_ORDER_STICKERS = env.dict("TELEGRAM_ORDER_STICKERS", default={})
 if TELEGRAM_MINIAPP_URL:
     _miniapp = urlsplit(TELEGRAM_MINIAPP_URL)
     _miniapp_origin = f"{_miniapp.scheme}://{_miniapp.netloc}"

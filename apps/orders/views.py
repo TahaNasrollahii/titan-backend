@@ -107,6 +107,7 @@ class CheckoutView(APIView):
             request.user,
             payment_method=serializer.validated_data["payment_method"],
             game_account=serializer.validated_data.get("game_account"),
+            backup_code=serializer.validated_data.get("backup_code", ""),
         )
         order = services.user_orders(request.user).get(pk=result.order.pk)
         payload = {"order": order, "payment_url": result.payment_url}

@@ -81,9 +81,11 @@ class OrderAdmin(ModelAdmin):
         "discount",
         "total",
         "game_account",
+        "game_account_category_display",
         "game_account_title",
         "game_account_username",
         "game_account_password",
+        "game_account_backup_code_display",
         "paid_at",
         "completed_at",
         "created_at",
@@ -96,7 +98,11 @@ class OrderAdmin(ModelAdmin):
             _("Game account"),
             {
                 "classes": ["tab"],
-                "fields": ("game_account", ("game_account_title", "game_account_username"), "game_account_password"),
+                "fields": (
+                    ("game_account", "game_account_category_display"),
+                    ("game_account_title", "game_account_username"),
+                    ("game_account_password", "game_account_backup_code_display"),
+                ),
             },
         ),
         (
@@ -132,11 +138,28 @@ class OrderAdmin(ModelAdmin):
     def amount(self, obj: Order) -> str:
         return toman(obj.total)
 
+    @admin.display(description="Account Category")
+    def game_account_category_display(self, obj: Order) -> str:
+        from apps.accounts.models import GameAccount
+
+        code = obj.game_account_category or (obj.game_account.category if obj.game_account else "")
+        if not code:
+            return "—"
+        try:
+            return str(GameAccount.Category(code).label)
+        except ValueError:
+            return code
+
     @admin.display(description="Password / Secret")
     def game_account_password(self, obj: Order) -> str:
         if obj.game_account and obj.game_account.password:
             return obj.game_account.password
-        return "— (بدون رمز / آی‌دی سوپرسل)"
+        return "— (بدون رمز / فقط آیدی)"
+
+    @admin.display(description="Backup Code (PSN)")
+    def game_account_backup_code_display(self, obj: Order) -> str:
+        code = obj.game_account_backup_code or (obj.game_account.backup_code if obj.game_account else "")
+        return code if code else "—"
 
     # ---- bulk actions
     @action(description=_("تغییر وضعیت به در حال انجام"), icon="pending_actions", permissions=["change"])

@@ -257,6 +257,8 @@ class Product(TimeStampedModel, SeoMetadataMixin):
         if self.game_id and self.game:
             if self.game.slug == "clash-of-clans":
                 return Game.CredentialType.SUPERCELL_ID
+            if self.game.slug == "pubg":
+                return Game.CredentialType.PLAYER_ID
             if self.game.credential_type:
                 return self.game.credential_type
         return Game.CredentialType.EMAIL_PASSWORD

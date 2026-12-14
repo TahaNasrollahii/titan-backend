@@ -350,6 +350,54 @@ class TestWebhook:
 @pytest.mark.django_db(transaction=True)
 class TestPush:
     SEND_URL = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+    STICKER_URL = f"https://api.telegram.org/bot{BOT_TOKEN}/sendSticker"
+
+    @responses.activate
+    def test_order_confirmation_sends_matching_status_sticker_and_message(self):
+        responses.post(self.STICKER_URL, json={"ok": True, "result": {}})
+        responses.post(self.SEND_URL, json={"ok": True, "result": {}})
+        user = UserFactory()
+        TelegramAccount.objects.create(user=user, telegram_id=TG_ID, can_message=True)
+
+        notify(
+            user,
+            kind="order",
+            title="سفارش تایید شد",
+            body="سفارش شماره TTN-100 با موفقیت تایید شد.",
+            data={"order_number": "TTN-100", "order_status": "confirmed"},
+        )
+
+        assert len(responses.calls) == 2
+        sticker_body = json.loads(responses.calls[0].request.body)
+        assert sticker_body["chat_id"] == TG_ID
+        assert sticker_body["sticker"] == f"{MINIAPP}/stickers/order-confirmed.webp"
+
+        msg_body = json.loads(responses.calls[1].request.body)
+        assert msg_body["chat_id"] == TG_ID
+        assert "سفارش شما تایید شد" in msg_body["text"]
+        assert msg_body["reply_markup"]["inline_keyboard"][0][0]["web_app"]["url"] == f"{MINIAPP}/orders/TTN-100"
+
+    @responses.activate
+    def test_order_sticker_failure_still_delivers_message(self):
+        responses.post(
+            self.STICKER_URL,
+            status=400,
+            json={"ok": False, "error_code": 400, "description": "wrong file identifier"},
+        )
+        responses.post(self.SEND_URL, json={"ok": True, "result": {}})
+        user = UserFactory()
+        TelegramAccount.objects.create(user=user, telegram_id=TG_ID, can_message=True)
+
+        notify(
+            user,
+            kind="order",
+            title="سفارش انجام شد",
+            data={"order_number": "TTN-101", "order_status": "completed"},
+        )
+
+        assert len(responses.calls) == 2
+        msg_body = json.loads(responses.calls[1].request.body)
+        assert "سفارش با موفقیت تحویل شد" in msg_body["text"]
 
     @responses.activate
     def test_notification_is_mirrored_with_deep_link(self):

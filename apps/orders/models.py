@@ -88,8 +88,13 @@ class Order(TimeStampedModel):
     game_account = models.ForeignKey(
         "accounts.GameAccount", null=True, blank=True, on_delete=models.SET_NULL, related_name="orders"
     )
+    game_account_category = models.CharField(max_length=24, blank=True)
     game_account_title = models.CharField(max_length=80, blank=True)
     game_account_username = models.CharField(max_length=150, blank=True)
+    game_account_backup_code = EncryptedTextField(
+        blank=True,
+        help_text=_("Backup code provided for this order (e.g. PSN 2SV backup code)."),
+    )
 
     paid_at = models.DateTimeField(null=True, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)

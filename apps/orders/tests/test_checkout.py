@@ -106,6 +106,47 @@ class TestWalletCheckout:
         assert response.status_code == 400
         assert "gameAccount" in response.json()["errors"]
 
+    def test_psn_account_requires_backup_code_at_checkout_and_snapshots_it(self, auth_client, user):
+        services.add_to_cart(user, ProductFactory(delivery_type="account", price=100_000))
+        psn_account = GameAccountFactory(
+            user=user,
+            category="psn",
+            title="PSN Account",
+            username="player@psn.com",
+            password="psn_pass",
+            backup_code="",
+        )
+        fund(user, 500_000)
+
+        # Without backup code on either account or checkout payload -> rejected with backup_code_required
+        missing = auth_client.post(
+            CHECKOUT_URL,
+            {"paymentMethod": "wallet", "gameAccount": psn_account.pk},
+            format="json",
+        )
+        assert missing.status_code == 400
+        assert missing.json()["code"] == "backup_code_required"
+        assert not Order.objects.exists()
+
+        # Providing backupCode at checkout succeeds, snapshots onto Order, and updates saved GameAccount
+        ok = auth_client.post(
+            CHECKOUT_URL,
+            {"paymentMethod": "wallet", "gameAccount": psn_account.pk, "backupCode": "PSN-BK-4455"},
+            format="json",
+        )
+        assert ok.status_code == 201
+        body = ok.json()
+        assert body["order"]["gameAccountCategory"] == "psn"
+        assert "gameAccountBackupCode" not in body["order"]
+
+        order = Order.objects.get(number=body["order"]["number"])
+        assert order.game_account_backup_code == "PSN-BK-4455"
+        psn_account.refresh_from_db()
+        assert psn_account.backup_code == "PSN-BK-4455"
+        notif = Notification.objects.filter(user=user, kind="order").first()
+        assert notif is not None
+        assert notif.data.get("order_status") == "confirmed"
+
 
 class TestGatewayCheckout:
     @responses.activate

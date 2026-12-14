@@ -190,38 +190,164 @@ class HeartbeatSerializer(serializers.Serializer):
 
 
 # ------------------------------------------------------------------ game accounts
+CATEGORY_DEFAULT_GAMES = {
+    GameAccount.Category.EPIC_GAMES: "fortnite",
+    GameAccount.Category.ACTIVISION: "call-of-duty",
+    GameAccount.Category.RIOT_GAMES: "valorant",
+    GameAccount.Category.SUPERCELL: "clash-of-clans",
+    GameAccount.Category.PLAYER_ID: "pubg",
+}
+
+
+def infer_account_category(
+    *,
+    credential_type: str = "",
+    game: Game | None = None,
+    title: str = "",
+) -> str:
+    lower_title = (title or "").lower()
+    if (
+        credential_type == "supercell_id"
+        or (game is not None and (game.slug == "clash-of-clans" or game.credential_type == "supercell_id"))
+        or "سوپرسل" in title
+        or "supercell" in lower_title
+    ):
+        return GameAccount.Category.SUPERCELL
+    if credential_type == "player_id" or (
+        game is not None and (game.slug == "pubg" or game.credential_type == "player_id")
+    ):
+        return GameAccount.Category.PLAYER_ID
+    if any(token in lower_title for token in ("psn", "playstation")) or any(
+        token in title for token in ("پلی‌استیشن", "پلی استیشن")
+    ):
+        return GameAccount.Category.PSN
+    if "xbox" in lower_title or "ایکس‌باکس" in title or "ایکس باکس" in title:
+        return GameAccount.Category.XBOX
+    if game is not None and game.slug == "fortnite":
+        return GameAccount.Category.EPIC_GAMES
+    if game is not None and game.slug == "call-of-duty":
+        return GameAccount.Category.ACTIVISION
+    if game is not None and game.slug == "valorant":
+        return GameAccount.Category.RIOT_GAMES
+    return GameAccount.Category.OTHER
+
+
 class GameAccountSerializer(serializers.ModelSerializer):
+    category = serializers.ChoiceField(choices=GameAccount.Category.choices, required=False)
+    category_display = serializers.CharField(source="get_category_display", read_only=True)
     password = serializers.CharField(
         write_only=True, required=False, allow_blank=True, style={"input_type": "password"}, max_length=256
     )
+    backup_code = serializers.CharField(
+        write_only=True, required=False, allow_blank=True, style={"input_type": "password"}, max_length=128
+    )
+    clear_backup_code = serializers.BooleanField(write_only=True, required=False, default=False)
+    two_factor_disabled = serializers.BooleanField(required=False)
     credential_type = serializers.CharField(write_only=True, required=False, allow_blank=True)
     has_password = serializers.SerializerMethodField()
+    has_backup_code = serializers.SerializerMethodField()
     game = serializers.SlugRelatedField(
         slug_field="slug", queryset=Game.objects.all(), required=False, allow_null=True
     )
 
     class Meta:
         model = GameAccount
-        fields = ["id", "title", "username", "password", "credential_type", "has_password", "game", "created_at"]
-        read_only_fields = ["id", "created_at"]
+        fields = [
+            "id",
+            "category",
+            "category_display",
+            "title",
+            "username",
+            "password",
+            "backup_code",
+            "clear_backup_code",
+            "two_factor_disabled",
+            "credential_type",
+            "has_password",
+            "has_backup_code",
+            "game",
+            "created_at",
+        ]
+        read_only_fields = ["id", "category_display", "created_at"]
 
     def get_has_password(self, account: GameAccount) -> bool:
         return bool(account.password)
 
+    def get_has_backup_code(self, account: GameAccount) -> bool:
+        return bool(account.backup_code)
+
     def validate(self, attrs):
         credential_type = attrs.pop("credential_type", "")
-        game = attrs.get("game")
-        title = attrs.get("title", "")
-        is_id_only = (
-            credential_type in ("supercell_id", "player_id")
-            or (game is not None and (game.slug == "clash-of-clans" or game.credential_type in ("supercell_id", "player_id")))
-            or "سوپرسل" in title
-            or "Supercell" in title
-        )
-        if self.instance is None and not attrs.get("password") and not is_id_only:
-            raise serializers.ValidationError({"password": _("This field is required.")})
-        if self.instance is not None and not attrs.get("password"):
-            attrs.pop("password", None)  # blank on update means "keep the current password"
+        clear_backup = attrs.pop("clear_backup_code", False)
+        explicit_category = bool(self.initial_data.get("category")) if hasattr(self, "initial_data") else False
+
+        game = attrs.get("game", self.instance.game if self.instance else None)
+        title = attrs.get("title", self.instance.title if self.instance else "")
+
+        if attrs.get("category"):
+            category = attrs["category"]
+        elif self.instance is not None:
+            category = self.instance.category
+        else:
+            category = infer_account_category(credential_type=credential_type, game=game, title=title)
+        attrs["category"] = category
+
+        is_id_only = category in GameAccount.ID_ONLY_CATEGORIES or credential_type in ("supercell_id", "player_id")
+        if is_id_only:
+            attrs["password"] = ""
+        else:
+            if self.instance is None and not attrs.get("password"):
+                raise serializers.ValidationError({"password": _("This field is required.")})
+            if self.instance is not None and not attrs.get("password"):
+                if not self.instance.password:
+                    raise serializers.ValidationError(
+                        {"password": _("وارد کردن رمز عبور برای این دسته‌بندی اکانت الزامی است.")}
+                    )
+                attrs.pop("password", None)  # blank on update means "keep the current password"
+
+        # Epic Games & Xbox require explicit confirmation that 2FA is turned off when category is selected.
+        if explicit_category and category in GameAccount.TWO_FACTOR_OFF_CATEGORIES:
+            two_fa_confirmed = (
+                attrs.get("two_factor_disabled")
+                if "two_factor_disabled" in attrs
+                else (
+                    self.instance.two_factor_disabled
+                    if (self.instance is not None and self.instance.category == category)
+                    else False
+                )
+            )
+            if not two_fa_confirmed:
+                raise serializers.ValidationError(
+                    {
+                        "two_factor_disabled": _(
+                            "لطفاً خاموش بودن تایید دومرحله‌ای (2FA) این اکانت را تایید کنید."
+                        )
+                    }
+                )
+
+        # PSN backup code is optional when saving in profile (mandatory at checkout), encrypted at rest.
+        raw_backup = attrs.get("backup_code")
+        if category in GameAccount.BACKUP_CODE_CATEGORIES:
+            if clear_backup:
+                attrs["backup_code"] = ""
+            elif raw_backup is not None and raw_backup.strip():
+                attrs["backup_code"] = raw_backup.strip()
+            elif self.instance is not None:
+                attrs.pop("backup_code", None)  # blank on update keeps existing saved backup code
+            else:
+                attrs["backup_code"] = ""
+        else:
+            if self.instance is None or clear_backup:
+                attrs["backup_code"] = ""
+            else:
+                attrs.pop("backup_code", None)
+
+        # Auto-associate default game on creation if none was supplied.
+        if self.instance is None and not attrs.get("game") and category in CATEGORY_DEFAULT_GAMES:
+            default_game = Game.objects.filter(slug=CATEGORY_DEFAULT_GAMES[category]).first()
+            if default_game is not None:
+                attrs["game"] = default_game
+
         return attrs
 
 

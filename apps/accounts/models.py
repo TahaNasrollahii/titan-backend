@@ -149,13 +149,36 @@ class OTPCode(models.Model):
 class GameAccount(TimeStampedModel):
     """Third-party game/store credentials a user saves so staff can deliver top-ups."""
 
+    class Category(models.TextChoices):
+        EPIC_GAMES = "epic_games", _("اپیک گیمز (Epic Games)")
+        PSN = "psn", _("پلی‌استیشن (PlayStation / PSN)")
+        XBOX = "xbox", _("ایکس‌باکس (Xbox / Microsoft)")
+        ACTIVISION = "activision", _("اکتیویژن (Activision)")
+        RIOT_GAMES = "riot_games", _("رایوت گیمز (Riot Games)")
+        SUPERCELL = "supercell", _("سوپرسل آیدی (Supercell ID)")
+        PLAYER_ID = "player_id", _("آیدی بازیکن (Player ID / UID)")
+        OTHER = "other", _("سایر اکانت‌ها")
+
+    ID_ONLY_CATEGORIES = (Category.SUPERCELL, Category.PLAYER_ID)
+    TWO_FACTOR_OFF_CATEGORIES = (Category.EPIC_GAMES, Category.XBOX)
+    BACKUP_CODE_CATEGORIES = (Category.PSN,)
+
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="game_accounts")
     game = models.ForeignKey(
         "catalog.Game", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
+    category = models.CharField(
+        _("category"),
+        max_length=24,
+        choices=Category.choices,
+        default=Category.OTHER,
+        db_index=True,
+    )
     title = models.CharField(_("title"), max_length=80)
     username = models.CharField(_("username or email"), max_length=150)
     password = EncryptedTextField(_("password"), blank=True)
+    backup_code = EncryptedTextField(_("backup code"), blank=True)
+    two_factor_disabled = models.BooleanField(_("2FA disabled confirmed"), default=False)
 
     class Meta:
         ordering = ["created_at"]

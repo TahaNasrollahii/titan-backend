@@ -46,7 +46,7 @@ class GameAccountInline(TabularInline):
     model = GameAccount
     extra = 0
     tab = True
-    fields = ["title", "username", "game"]
+    fields = ["category", "title", "username", "game", "two_factor_disabled"]
     show_change_link = True
 
 
@@ -135,23 +135,31 @@ class UserAdmin(DjangoUserAdmin, ModelAdmin):
 
 @admin.register(GameAccount)
 class GameAccountAdmin(ModelAdmin):
-    """Passwords are encrypted at rest and only shown to staff holding ``reveal_password``."""
+    """Passwords and backup codes are encrypted at rest and only shown to staff holding ``reveal_password``."""
 
-    list_display = ["title", "username", "user", "game", "created_at"]
-    list_filter = [("game", RelatedDropdownFilter)]
+    list_display = ["title", "category", "username", "user", "game", "has_backup", "two_factor_disabled", "created_at"]
+    list_filter = [("category", ChoicesDropdownFilter), ("game", RelatedDropdownFilter)]
     search_fields = ["title", "username", "user__phone", "user__username"]
     autocomplete_fields = ["user", "game"]
     list_select_related = ["user", "game"]
-    exclude = ["password"]
+    exclude = ["password", "backup_code"]
 
     def get_readonly_fields(self, request, obj=None):
         if request.user.has_perm("accounts.reveal_password"):
-            return ["revealed_password"]
+            return ["revealed_password", "revealed_backup_code"]
         return []
+
+    @admin.display(description="Backup Code?", boolean=True)
+    def has_backup(self, obj: GameAccount) -> bool:
+        return bool(obj.backup_code)
 
     @admin.display(description="Password")
     def revealed_password(self, obj: GameAccount) -> str:
         return format_html('<code class="tt-code">{}</code>', obj.password) if obj.password else "—"
+
+    @admin.display(description="Backup Code (PSN)")
+    def revealed_backup_code(self, obj: GameAccount) -> str:
+        return format_html('<code class="tt-code">{}</code>', obj.backup_code) if obj.backup_code else "—"
 
 
 @admin.register(Friendship)

@@ -45,6 +45,11 @@ class GameAccountRequired(DomainError):
     default_code = "game_account_required"
 
 
+class BackupCodeRequired(DomainError):
+    default_detail = _("برای ثبت سفارش با اکانت پلی‌استیشن (PSN)، وارد کردن کد بکاپ (Backup Code) الزامی است.")
+    default_code = "backup_code_required"
+
+
 # ------------------------------------------------------------------ cart
 @dataclass(frozen=True)
 class CartSummary:
@@ -88,7 +93,11 @@ def get_cart(user: User) -> Cart:
 
 
 def cart_items(cart: Cart):
-    return cart.items.select_related("product__game", "variant").order_by("created_at", "id")
+    return (
+        cart.items.select_related("product__game", "variant")
+        .prefetch_related("product__platforms")
+        .order_by("created_at", "id")
+    )
 
 
 def cart_summary(user: User) -> CartSummary:
@@ -199,7 +208,12 @@ def _snapshot_items(order: Order, items: list[CartItem]) -> None:
 
 
 @transaction.atomic
-def _place_order(user: User, payment_method: str, game_account: GameAccount | None) -> Order:
+def _place_order(
+    user: User,
+    payment_method: str,
+    game_account: GameAccount | None,
+    backup_code: str = "",
+) -> Order:
     summary = cart_summary(user)
     if not summary.items:
         raise EmptyCart()
@@ -209,6 +223,18 @@ def _place_order(user: User, payment_method: str, game_account: GameAccount | No
         raise GameAccountRequired()
     if game_account is not None and game_account.user_id != user.pk:
         raise DomainError(_("Invalid game account."), code="invalid_game_account")
+
+    effective_backup_code = ""
+    if game_account is not None:
+        submitted_backup = (backup_code or "").strip()
+        saved_backup = (game_account.backup_code or "").strip()
+        effective_backup_code = submitted_backup or saved_backup
+        if summary.requires_game_account and game_account.category in GameAccount.BACKUP_CODE_CATEGORIES:
+            if not effective_backup_code:
+                raise BackupCodeRequired()
+        if submitted_backup and submitted_backup != saved_backup:
+            game_account.backup_code = submitted_backup
+            game_account.save(update_fields=["backup_code", "updated_at"])
 
     for _attempt in range(5):
         try:
@@ -221,8 +247,10 @@ def _place_order(user: User, payment_method: str, game_account: GameAccount | No
                     discount=summary.discount,
                     total=summary.total,
                     game_account=game_account,
+                    game_account_category=game_account.category if game_account else "",
                     game_account_title=game_account.title if game_account else "",
                     game_account_username=game_account.username if game_account else "",
+                    game_account_backup_code=effective_backup_code,
                 )
             break
         except IntegrityError:  # order number collision — astronomically rare, just retry
@@ -233,11 +261,17 @@ def _place_order(user: User, payment_method: str, game_account: GameAccount | No
     return order
 
 
-def checkout(user: User, *, payment_method: str, game_account: GameAccount | None = None) -> CheckoutResult:
+def checkout(
+    user: User,
+    *,
+    payment_method: str,
+    game_account: GameAccount | None = None,
+    backup_code: str = "",
+) -> CheckoutResult:
     """Turn the cart into an order and pay for it (wallet) or start an online payment (gateway)."""
     if payment_method == PaymentMethod.WALLET:
         with transaction.atomic():
-            order = _place_order(user, payment_method, game_account)
+            order = _place_order(user, payment_method, game_account, backup_code=backup_code)
             pay_with_wallet(
                 user,
                 amount=order.total,
@@ -253,7 +287,7 @@ def checkout(user: User, *, payment_method: str, game_account: GameAccount | Non
     # In fake gateway / test mode, auto-approve immediately without redirecting to a gateway
     if settings.PAYMENT_GATEWAY == "fake":
         with transaction.atomic():
-            order = _place_order(user, payment_method, game_account)
+            order = _place_order(user, payment_method, game_account, backup_code=backup_code)
             pay_with_fake(
                 user,
                 amount=order.total,
@@ -265,7 +299,7 @@ def checkout(user: User, *, payment_method: str, game_account: GameAccount | Non
         order.refresh_from_db()
         return CheckoutResult(order=order)
 
-    order = _place_order(user, payment_method, game_account)
+    order = _place_order(user, payment_method, game_account, backup_code=backup_code)
     try:
         start = start_gateway_payment(
             user,
@@ -327,7 +361,7 @@ def _refund_to_wallet(order: Order, payment: Payment, reason) -> None:
         body=_("Order %(number)s could not be completed and was refunded to your wallet.")
         % {"number": order.number},
         icon="cart",
-        data={"order_number": order.number},
+        data={"order_number": order.number, "order_status": "refunded"},
     )
 
 
@@ -361,8 +395,8 @@ def on_order_paid(payment: Payment) -> None:
         title=_("سفارش تایید شد"),
         body=_("سفارش شماره %(number)s با موفقیت تایید شد و وضعیت آن در حال انجام است.")
         % {"number": order.number},
-        icon="cart",
-        data={"order_number": order.number},
+        icon="check",
+        data={"order_number": order.number, "order_status": "confirmed"},
     )
 
 
@@ -392,7 +426,7 @@ def cancel_order(user: User, number: str) -> Order:
         title=_("سفارش شما لغو شد"),
         body=_("سفارش شماره %(number)s لغو شد.") % {"number": order.number},
         icon="cart",
-        data={"order_number": order.number},
+        data={"order_number": order.number, "order_status": "cancelled"},
     )
     return order
 
@@ -412,7 +446,7 @@ def mark_order_processing(order: Order, *, notify_user: bool = True) -> Order:
             title=_("وضعیت سفارش: در حال انجام"),
             body=_("سفارش شماره %(number)s هم‌اکنون در حال انجام است.") % {"number": order.number},
             icon="cart",
-            data={"order_number": order.number},
+            data={"order_number": order.number, "order_status": "processing"},
         )
     return order
 
@@ -435,7 +469,7 @@ def complete_order(order: Order, *, notify_user: bool = True) -> Order:
             title=_("سفارش شما انجام شد"),
             body=_("سفارش شماره %(number)s با موفقیت انجام و تکمیل شد.") % {"number": order.number},
             icon="check",
-            data={"order_number": order.number},
+            data={"order_number": order.number, "order_status": "completed"},
         )
     return order
 
@@ -500,7 +534,7 @@ def cancel_order_by_admin(order: Order, *, reason: str = "", notify_user: bool =
             title=_("سفارش شما لغو شد"),
             body=body,
             icon="cart",
-            data={"order_number": order.number},
+            data={"order_number": order.number, "order_status": "cancelled"},
         )
 
     return order

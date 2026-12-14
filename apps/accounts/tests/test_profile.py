@@ -209,6 +209,76 @@ class TestGameAccounts:
         assert auth_client.delete(f"{self.url}{account.pk}/").status_code == 204
         assert not GameAccount.objects.exists()
 
+    def test_epic_and_xbox_require_two_factor_disabled_confirmation(self, auth_client):
+        rejected = auth_client.post(
+            self.url,
+            {
+                "category": "epic_games",
+                "title": "اکانت اپیک",
+                "username": "fn@epic.com",
+                "password": "secret123",
+                "twoFactorDisabled": False,
+            },
+            format="json",
+        )
+        assert rejected.status_code == 400
+        assert "twoFactorDisabled" in rejected.json()["errors"]
+
+        accepted = auth_client.post(
+            self.url,
+            {
+                "category": "epic_games",
+                "title": "اکانت اپیک",
+                "username": "fn@epic.com",
+                "password": "secret123",
+                "twoFactorDisabled": True,
+            },
+            format="json",
+        )
+        assert accepted.status_code == 201
+        assert accepted.json()["category"] == "epic_games"
+        assert accepted.json()["twoFactorDisabled"] is True
+
+    def test_psn_backup_code_optional_in_profile_and_encrypted_at_rest(self, auth_client):
+        # Optional when saving in profile
+        without_code = auth_client.post(
+            self.url,
+            {
+                "category": "psn",
+                "title": "اکانت پلی‌استیشن",
+                "username": "psn@sony.com",
+                "password": "secret123",
+            },
+            format="json",
+        )
+        assert without_code.status_code == 201
+        assert without_code.json()["category"] == "psn"
+        assert without_code.json()["hasBackupCode"] is False
+
+        # Encrypted when provided
+        with_code = auth_client.post(
+            self.url,
+            {
+                "category": "psn",
+                "title": "PSN Main",
+                "username": "psn2@sony.com",
+                "password": "secret123",
+                "backupCode": "ABCD-9876",
+            },
+            format="json",
+        )
+        assert with_code.status_code == 201
+        body = with_code.json()
+        assert "backupCode" not in body
+        assert body["hasBackupCode"] is True
+
+        acc = GameAccount.objects.get(pk=body["id"])
+        assert acc.backup_code == "ABCD-9876"
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT backup_code FROM accounts_gameaccount WHERE id = %s", [acc.pk])
+            raw_stored = cursor.fetchone()[0]
+        assert raw_stored != "ABCD-9876"
+
 
 class TestPresence:
     def test_heartbeat_sets_presence(self, auth_client, user):

@@ -382,9 +382,44 @@ def _chat_member_changed(member: dict) -> None:
 
 
 # ------------------------------------------------------------------ notification delivery
+ORDER_STATUS_PRESENTATION: dict[str, tuple[object, object, str]] = {
+    "confirmed": (_("✅ <b>سفارش شما تایید شد!</b>"), _("📦 پیگیری وضعیت سفارش"), "confirmed"),
+    "paid": (_("✅ <b>سفارش شما تایید شد!</b>"), _("📦 پیگیری وضعیت سفارش"), "confirmed"),
+    "processing": (_("🚀 <b>سفارش در حال انجام است</b>"), _("⚡ مشاهده وضعیت سفارش"), "processing"),
+    "completed": (_("🎉 <b>سفارش با موفقیت تحویل شد!</b>"), _("🎁 مشاهده و دریافت سفارش"), "completed"),
+    "cancelled": (_("❌ <b>سفارش لغو شد</b>"), _("📦 مشاهده جزئیات سفارش"), "cancelled"),
+    "failed": (_("⚠️ <b>پرداخت سفارش ناموفق بود</b>"), _("💳 بررسی وضعیت سفارش"), "cancelled"),
+    "refunded": (_("💰 <b>بازگشت وجه به کیف پول</b>"), _("💎 مشاهده کیف پول و سفارش"), "refunded"),
+    "pending_payment": (_("⏳ <b>سفارش در انتظار پرداخت</b>"), _("💳 تکمیل پرداخت سفارش"), "pending"),
+}
+
+
+def _order_status_key(notification: Notification) -> str:
+    data = notification.data or {}
+    return str(data.get("order_status") or data.get("orderStatus") or "").strip().lower()
+
+
+def _order_sticker_for(notification: Notification) -> str | None:
+    """Return a Telegram sticker (file_id or HTTPS WebP URL) matching the order's status transition."""
+    status_key = _order_status_key(notification)
+    if not status_key or status_key not in ORDER_STATUS_PRESENTATION:
+        return None
+    _badge, _cta, sticker_slug = ORDER_STATUS_PRESENTATION[status_key]
+    overrides = getattr(settings, "TELEGRAM_ORDER_STICKERS", None) or {}
+    if custom := overrides.get(status_key) or overrides.get(sticker_slug):
+        return str(custom)
+    if settings.TELEGRAM_MINIAPP_URL:
+        return app_url(f"/stickers/order-{sticker_slug}.webp")
+    return None
+
+
 def _notification_presentation(notification: Notification) -> tuple[str, str]:
     """Return (header_badge, button_label) tailored to the notification kind/context."""
     data = notification.data or {}
+    status_key = _order_status_key(notification)
+    if status_key and status_key in ORDER_STATUS_PRESENTATION:
+        badge, cta, _sticker = ORDER_STATUS_PRESENTATION[status_key]
+        return str(badge), str(cta)
     if data.get("order_number") or notification.kind == Notification.Kind.ORDER:
         return str(_("📦 <b>Order Update</b>")), str(_("📦 View Order in Titan"))
     if notification.kind == Notification.Kind.PAYMENT:
@@ -413,7 +448,10 @@ def _notification_message(notification: Notification) -> dict:
     data = notification.data or {}
     if data.get("order_number"):
         order_no = html.escape(str(data["order_number"]))
-        lines.append(str(_("🔖 Order ID: <code>{order_no}</code>")).format(order_no=order_no))
+        if _order_status_key(notification):
+            lines.append(f"🔖 کد سفارش: <code>{order_no}</code>")
+        else:
+            lines.append(str(_("🔖 Order ID: <code>{order_no}</code>")).format(order_no=order_no))
     return {
         "text": "\n\n".join(lines),
         "parse_mode": "HTML",
@@ -424,9 +462,17 @@ def _notification_message(notification: Notification) -> dict:
     }
 
 
-def _send(job: tuple[int, dict]) -> bool | None:
-    """Send one message. True: sent, False: the user is unreachable, None: a transient failure."""
-    chat_id, message = job
+def _send(job: tuple[int, dict, str | None]) -> bool | None:
+    """Send one message (preceded by an optional status sticker). True: sent, False: unreachable, None: transient."""
+    chat_id, message, sticker = job
+    if sticker:
+        try:
+            bot.call("sendSticker", chat_id=chat_id, sticker=sticker)
+        except bot.BotBlocked:
+            return False
+        except bot.TelegramError as exc:
+            # Never fail notification text delivery if Telegram rejects or cannot fetch a sticker URL.
+            logger.info("Telegram sticker push to %s skipped: %s", chat_id, exc)
     try:
         bot.call("sendMessage", chat_id=chat_id, **message)
     except bot.BotBlocked:
@@ -454,7 +500,7 @@ def push_notifications(notifications: list[Notification]) -> int:
     targets = [(accounts_by_user[n.user_id], n) for n in notifications if n.user_id in accounts_by_user]
     if not targets:
         return 0
-    jobs = [(account.telegram_id, _notification_message(n)) for account, n in targets]
+    jobs = [(account.telegram_id, _notification_message(n), _order_sticker_for(n)) for account, n in targets]
     with ThreadPoolExecutor(max_workers=min(PUSH_WORKERS, len(jobs))) as pool:
         results = list(pool.map(_send, jobs))
     unreachable = {account.pk for (account, _n), ok in zip(targets, results, strict=True) if ok is False}
